@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RateGate — API Rate-Limiter & Traffic Replay Sandbox</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">RG</span>
+      <div>
+        <h1>RateGate</h1>
+        <p class="subtitle">API Rate-Limiter &amp; Traffic Replay Sandbox</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span class="status-pill" id="engineStatus">ENGINE: ONLINE</span>
+      <button id="clearLogsBtn" class="btn btn-outline">Clear Logs</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Top Metrics Bar -->
+    <section class="metrics-grid">
+      <div class="metric-card">
+        <span class="metric-label">TOTAL REQUESTS</span>
+        <strong class="metric-value" id="metricTotal">0</strong>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">ALLOWED (200)</span>
+        <strong class="metric-value" id="metricAllowed">0</strong>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">BLOCKED (429)</span>
+        <strong class="metric-value" id="metricBlocked">0</strong>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">DROP RATE</span>
+        <strong class="metric-value" id="metricDropRate">0.0%</strong>
+      </div>
+    </section>
+
+    <!-- Policy & Traffic Simulator Row -->
+    <section class="two-col">
+      <!-- Policy Rule Builder -->
+      <div class="panel">
+        <div class="panel-header">
+          <h2>1. Rate-Limit Policy</h2>
+          <span class="tag" id="activeAlgoTag">SLIDING_WINDOW</span>
+        </div>
+        <form id="policyForm" class="form-grid">
+          <label>
+            Algorithm
+            <select id="algorithmSelect">
+              <option value="SLIDING_WINDOW">Sliding Window Log (Redis ZSET)</option>
+              <option value="TOKEN_BUCKET">Token Bucket (Redis Hash)</option>
+            </select>
+          </label>
+          <label>
+            Target Route
+            <input type="text" id="routeInput" value="/proxy/v1/payments" required />
+          </label>
+          <div class="form-row">
+            <label>
+              Max Requests / Capacity
+              <input type="number" id="limitInput" min="1" max="100" value="5" required />
+            </label>
+            <label>
+              Window / Refill (seconds)
+              <input type="number" id="windowInput" min="1" max="120" value="10" required />
+            </label>
+          </div>
+          <label>
+            Client Key (`X-API-Key`)
+            <input type="text" id="apiKeyInput" value="client_demo_01" required />
+          </label>
+          <button type="submit" class="btn btn-primary">Apply Policy &amp; Reset Bucket</button>
+        </form>
+        <div class="bucket-state">
+          <span id="bucketStatusText">Window remaining: 5 / 5</span>
+          <div class="progress-track">
+            <div class="progress-fill" id="bucketBar" style="width: 100%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Traffic Generator -->
+      <div class="panel">
+        <div class="panel-header">
+          <h2>2. Traffic Generator</h2>
+          <span class="tag">SIMULATOR</span>
+        </div>
+        <div class="sim-controls">
+          <label>
+            HTTP Method &amp; Payload (JSON)
+            <select id="methodSelect">
+              <option value="POST">POST</option>
+              <option value="GET">GET</option>
+              <option value="PUT">PUT</option>
+            </select>
+          </label>
+          <textarea id="payloadInput" rows="4">{"amount": 1250, "currency": "INR", "merchant": "campus_store"}</textarea>
+          <div class="btn-group">
+            <button id="sendOneBtn" class="btn btn-primary">Send 1 Request</button>
+            <button id="sendBurstBtn" class="btn btn-outline">Send Burst (8×)</button>
+            <button id="toggleAutoBtn" class="btn btn-outline">Start Auto-Traffic</button>
+          </div>
+        </div>
+        <div class="telemetry-note">
+          <strong>Redis Key:</strong>
+          <code id="redisKeyPreview">rl:sw:client_demo_01:/proxy/v1/payments</code>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Captured Traffic Table -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>3. Captured Traffic Log &amp; Replay Queue</h2>
+        <div class="filter-bar">
+          <button class="filter-btn active" data-filter="ALL">All</button>
+          <button class="filter-btn" data-filter="200">200 Allowed</button>
+          <button class="filter-btn" data-filter="429">429 Blocked</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Timestamp</th>
+              <th>Method</th>
+              <th>Route</th>
+              <th>Client Key</th>
+              <th>Status</th>
+              <th>Remaining</th>
+              <th>Latency</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="trafficTableBody">
+            <tr class="empty-row">
+              <td colspan="9">No requests captured yet. Send a request or burst above to test the limiter.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Replay Diff Drawer -->
+    <section class="panel" id="replayPanel">
+      <div class="panel-header">
+        <h2>4. Deterministic Replay Diff</h2>
+        <span class="tag" id="replayTargetId">SELECT A REQUEST TO REPLAY</span>
+      </div>
+      <div class="diff-grid">
+        <div class="diff-box">
+          <h3>Original Response</h3>
+          <pre id="originalJson">// Click "Replay" on any row in the Traffic Log above.</pre>
+        </div>
+        <div class="diff-box">
+          <h3>Replayed Response</h3>
+          <pre id="replayedJson">// Replayed output will appear here for side-by-side comparison.</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
